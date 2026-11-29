@@ -77,6 +77,34 @@ internal sealed class MoinMoinSearchClient(XmlRpcClient xmlRpcClient)
         }
     }
 
+    public async Task<PageSnapshot> GetPageSnapshotAsync(
+        string username,
+        string password,
+        string pageName,
+        int? knownVersion,
+        CancellationToken cancellationToken)
+    {
+        string? token = null;
+        try
+        {
+            token = await GetAuthTokenAsync(username, password, cancellationToken).ConfigureAwait(false);
+            var pageInfo = await GetPageInfoWithTokenAsync(token, pageName, cancellationToken).ConfigureAwait(false);
+            var pageText = knownVersion == pageInfo.Version
+                ? null
+                : await GetPageVersionWithTokenAsync(token, pageName, pageInfo.Version, cancellationToken)
+                    .ConfigureAwait(false);
+
+            return new PageSnapshot(pageInfo.Version, pageInfo.LastModifiedUtc, pageText);
+        }
+        finally
+        {
+            if (!string.IsNullOrEmpty(token))
+            {
+                await CleanupSessionAsync(token).ConfigureAwait(false);
+            }
+        }
+    }
+
     private async Task<string> GetAuthTokenAsync(string username, string password, CancellationToken cancellationToken)
     {
         XmlRpcValue result;
@@ -159,20 +187,72 @@ internal sealed class MoinMoinSearchClient(XmlRpcClient xmlRpcClient)
         string pageName,
         CancellationToken cancellationToken)
     {
+        var result = await CallAuthenticatedMethodAsync(
+            token,
+            "getPage",
+            [XmlRpcValue.String(pageName)],
+            "ページ本文の取得でサーバーがエラーを返しました。",
+            cancellationToken).ConfigureAwait(false);
+        return result.AsString();
+    }
+
+    private async Task<(int Version, DateTimeOffset LastModifiedUtc)> GetPageInfoWithTokenAsync(
+        string token,
+        string pageName,
+        CancellationToken cancellationToken)
+    {
+        var result = await CallAuthenticatedMethodAsync(
+            token,
+            "getPageInfo",
+            [XmlRpcValue.String(pageName)],
+            "ページ情報の取得でサーバーがエラーを返しました。",
+            cancellationToken).ConfigureAwait(false);
+        var members = result.AsStruct();
+
+        if (!members.TryGetValue("version", out var versionValue) ||
+            !members.TryGetValue("lastModified", out var lastModifiedValue))
+        {
+            throw new CommunicationException("ページ情報の形式が不正です。");
+        }
+
+        return (versionValue.AsInt(), lastModifiedValue.AsDateTimeOffset());
+    }
+
+    private async Task<string> GetPageVersionWithTokenAsync(
+        string token,
+        string pageName,
+        int version,
+        CancellationToken cancellationToken)
+    {
+        var result = await CallAuthenticatedMethodAsync(
+            token,
+            "getPageVersion",
+            [XmlRpcValue.String(pageName), XmlRpcValue.Int(version)],
+            "ページ本文の取得でサーバーがエラーを返しました。",
+            cancellationToken).ConfigureAwait(false);
+        return result.AsString();
+    }
+
+    private async Task<XmlRpcValue> CallAuthenticatedMethodAsync(
+        string token,
+        string methodName,
+        IReadOnlyList<XmlRpcValue> parameters,
+        string faultMessage,
+        CancellationToken cancellationToken)
+    {
         var applyAuthCall = XmlRpcValue.Struct(new Dictionary<string, XmlRpcValue>
         {
             ["methodName"] = XmlRpcValue.String("applyAuthToken"),
             ["params"] = XmlRpcValue.Array([XmlRpcValue.String(token)]),
         });
-        var getPageCall = XmlRpcValue.Struct(new Dictionary<string, XmlRpcValue>
+        var methodCall = XmlRpcValue.Struct(new Dictionary<string, XmlRpcValue>
         {
-            ["methodName"] = XmlRpcValue.String("getPage"),
-            ["params"] = XmlRpcValue.Array([XmlRpcValue.String(pageName)]),
+            ["methodName"] = XmlRpcValue.String(methodName),
+            ["params"] = XmlRpcValue.Array(parameters),
         });
-
         var result = await xmlRpcClient.CallAsync(
             "system.multicall",
-            [XmlRpcValue.Array([applyAuthCall, getPageCall])],
+            [XmlRpcValue.Array([applyAuthCall, methodCall])],
             cancellationToken).ConfigureAwait(false);
 
         var entries = result.AsArray();
@@ -187,13 +267,13 @@ internal sealed class MoinMoinSearchClient(XmlRpcClient xmlRpcClient)
             throw new AuthenticationFailedException("認証セッションの確立に失敗しました。");
         }
 
-        var pageOutcome = InterpretMulticallEntry(entries[1]);
-        if (pageOutcome.IsFault)
+        var methodOutcome = InterpretMulticallEntry(entries[1]);
+        if (methodOutcome.IsFault)
         {
-            throw new CommunicationException("ページ本文の取得でサーバーがエラーを返しました。");
+            throw new CommunicationException(faultMessage);
         }
 
-        return pageOutcome.Value!.AsString();
+        return methodOutcome.Value!;
     }
 
     private static (bool IsFault, XmlRpcValue? Value) InterpretMulticallEntry(XmlRpcValue entry)

@@ -23,6 +23,24 @@ moinsearch get "https://wiki.example.com/議事録2025年度" > page.txt
 ```
 
 引数には、検索結果に含まれるWikiのページURLを指定してください。
+本文は `%LOCALAPPDATA%\moinsearch\cache` にWindows DPAPI（現在のユーザー）で暗号化して保存し、ページの更新頻度に応じて再確認します。
+
+```powershell
+moinsearch get "https://wiki.example.com/議事録2025年度" --refresh
+moinsearch get "https://wiki.example.com/機密ページ" --no-cache
+moinsearch cache clear
+```
+
+`--refresh` はWikiから再取得してキャッシュを更新します。`--no-cache` は読み書きともに行いません。再確認間隔は最終更新からの経過時間に応じて変わります。
+
+| 最終更新からの経過時間 | 再確認間隔 |
+| --- | --- |
+| 1日未満 | 5分 |
+| 1日以上30日未満 | 1時間 |
+| 30日以上180日未満 | 12時間 |
+| 180日以上 | 7日 |
+
+キャッシュの期限切れは再確認を意味し、ファイル削除は `cache clear` で行います。本文とメタデータはDPAPIで現在のWindowsユーザーに紐づけて暗号化しますが、同じユーザーとして動くプログラムからは読み出せます。アクセス権の変更をすぐ反映したいページでは `--no-cache` を使ってください。
 
 ### バージョン表示
 

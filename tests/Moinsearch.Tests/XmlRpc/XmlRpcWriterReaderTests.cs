@@ -35,6 +35,15 @@ public class XmlRpcWriterReaderTests
     }
 
     [Fact]
+    public void WriteMethodCall_WritesDateTimeAsUtc()
+    {
+        var value = new DateTimeOffset(2024, 11, 29, 14, 52, 28, TimeSpan.FromHours(9));
+        var xml = XmlRpcWriter.WriteMethodCall("method", [XmlRpcValue.DateTime(value)]);
+
+        Assert.Contains("<dateTime.iso8601>20241129T05:52:28</dateTime.iso8601>", xml);
+    }
+
+    [Fact]
     public void ReadMethodResponse_ParsesStringParam()
     {
         const string response =
@@ -89,6 +98,38 @@ public class XmlRpcWriterReaderTests
         var triple = items[0].AsArray();
         Assert.Equal("PageA", triple[0].AsString());
         Assert.Equal("https://example.com/PageA", triple[2].AsString());
+    }
+
+    [Fact]
+    public void ReadMethodResponse_ParsesDateTimeInStructAsUtc()
+    {
+        const string response =
+            """
+            <?xml version="1.0"?>
+            <methodResponse><params><param><value><struct>
+              <member><name>lastModified</name><value><dateTime.iso8601>20241129T05:52:28</dateTime.iso8601></value></member>
+              <member><name>version</name><value><int>3</int></value></member>
+            </struct></value></param></params></methodResponse>
+            """;
+
+        var members = XmlRpcReader.ReadMethodResponse(response).AsStruct();
+
+        Assert.Equal(
+            new DateTimeOffset(2024, 11, 29, 5, 52, 28, TimeSpan.Zero),
+            members["lastModified"].AsDateTimeOffset());
+        Assert.Equal(3, members["version"].AsInt());
+    }
+
+    [Fact]
+    public void ReadMethodResponse_RejectsMalformedDateTime()
+    {
+        const string response =
+            """
+            <?xml version="1.0"?>
+            <methodResponse><params><param><value><dateTime.iso8601>2024-11-29T05:52:28Z</dateTime.iso8601></value></param></params></methodResponse>
+            """;
+
+        Assert.Throws<CommunicationException>(() => XmlRpcReader.ReadMethodResponse(response));
     }
 
     [Fact]

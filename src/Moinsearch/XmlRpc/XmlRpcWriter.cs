@@ -53,6 +53,11 @@ internal static class XmlRpcWriter
             case XmlRpcBoolean b:
                 writer.WriteElementString("boolean", b.Value ? "1" : "0");
                 break;
+            case XmlRpcDateTime dt:
+                writer.WriteElementString(
+                    "dateTime.iso8601",
+                    dt.Value.UtcDateTime.ToString("yyyyMMdd'T'HH:mm:ss", CultureInfo.InvariantCulture));
+                break;
             case XmlRpcArray a:
                 writer.WriteStartElement("array");
                 writer.WriteStartElement("data");

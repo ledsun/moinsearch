@@ -12,6 +12,8 @@ internal abstract record XmlRpcValue
 
     public static XmlRpcValue Boolean(bool value) => new XmlRpcBoolean(value);
 
+    public static XmlRpcValue DateTime(DateTimeOffset value) => new XmlRpcDateTime(value);
+
     public static XmlRpcValue Array(IReadOnlyList<XmlRpcValue> items) => new XmlRpcArray(items);
 
     public static XmlRpcValue Struct(IReadOnlyDictionary<string, XmlRpcValue> members) => new XmlRpcStruct(members);
@@ -22,6 +24,8 @@ internal sealed record XmlRpcString(string Value) : XmlRpcValue;
 internal sealed record XmlRpcInt(int Value) : XmlRpcValue;
 
 internal sealed record XmlRpcBoolean(bool Value) : XmlRpcValue;
+
+internal sealed record XmlRpcDateTime(DateTimeOffset Value) : XmlRpcValue;
 
 internal sealed record XmlRpcArray(IReadOnlyList<XmlRpcValue> Items) : XmlRpcValue;
 
@@ -39,9 +43,27 @@ internal static class XmlRpcValueExtensions
         _ => throw new CommunicationException("サーバー応答の型が string ではありません。"),
     };
 
+    public static int AsInt(this XmlRpcValue value) => value switch
+    {
+        XmlRpcInt i => i.Value,
+        _ => throw new CommunicationException("サーバー応答の型が int ではありません。"),
+    };
+
+    public static DateTimeOffset AsDateTimeOffset(this XmlRpcValue value) => value switch
+    {
+        XmlRpcDateTime dt => dt.Value,
+        _ => throw new CommunicationException("サーバー応答の型が dateTime.iso8601 ではありません。"),
+    };
+
     public static IReadOnlyList<XmlRpcValue> AsArray(this XmlRpcValue value) => value switch
     {
         XmlRpcArray a => a.Items,
         _ => throw new CommunicationException("サーバー応答の型が array ではありません。"),
+    };
+
+    public static IReadOnlyDictionary<string, XmlRpcValue> AsStruct(this XmlRpcValue value) => value switch
+    {
+        XmlRpcStruct s => s.Members,
+        _ => throw new CommunicationException("サーバー応答の型が struct ではありません。"),
     };
 }

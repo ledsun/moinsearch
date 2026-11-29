@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -5,10 +6,12 @@ namespace Moinsearch.XmlRpc;
 
 /// <summary>
 /// XML-RPC の methodResponse を安全に解析する。
-/// DTD・外部エンティティは解決しない。今回必要な型（string/int/boolean/array/struct）のみ対応する。
+/// DTD・外部エンティティは解決しない。今回必要な型のみ対応する。
 /// </summary>
 internal static class XmlRpcReader
 {
+    private const string XmlRpcDateTimeFormat = "yyyyMMdd'T'HH:mm:ss";
+
     public static XmlRpcValue ReadMethodResponse(string xml)
     {
         var settings = new XmlReaderSettings
@@ -90,6 +93,7 @@ internal static class XmlRpcReader
             "string" => new XmlRpcString(typeElement.Value),
             "int" or "i4" => new XmlRpcInt(ParseInt(typeElement.Value)),
             "boolean" => new XmlRpcBoolean(ParseBoolean(typeElement.Value)),
+            "dateTime.iso8601" => new XmlRpcDateTime(ParseDateTime(typeElement.Value)),
             "array" => ParseArray(typeElement),
             "struct" => ParseStruct(typeElement),
             _ => throw new CommunicationException($"未対応の XML-RPC 型です: {typeElement.Name.LocalName}"),
@@ -124,6 +128,21 @@ internal static class XmlRpcReader
         if (!int.TryParse(text, out var value))
         {
             throw new CommunicationException("応答の int 値を解析できません。");
+        }
+
+        return value;
+    }
+
+    private static DateTimeOffset ParseDateTime(string text)
+    {
+        if (!DateTimeOffset.TryParseExact(
+                text.Trim(),
+                XmlRpcDateTimeFormat,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                out var value))
+        {
+            throw new CommunicationException("応答の dateTime.iso8601 値を解析できません。");
         }
 
         return value;

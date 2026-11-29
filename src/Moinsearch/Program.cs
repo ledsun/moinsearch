@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Moinsearch.Cache;
 using Moinsearch;
 using Moinsearch.Cli;
 using Moinsearch.Configuration;
@@ -41,6 +42,19 @@ switch (parsedArguments.Mode)
 
     case CommandMode.AuthSet:
         return await RunAuthSetAsync().ConfigureAwait(false);
+
+    case CommandMode.CacheClear:
+        try
+        {
+            var removedCount = new PageCache().Clear();
+            Console.WriteLine($"ページキャッシュを削除しました（{removedCount}ファイル）。");
+            return ExitCode.Success;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"ページキャッシュを削除できませんでした: {ex.Message}");
+            return ExitCode.ExecutionError;
+        }
 
     case CommandMode.SelfUpdate:
         return await SelfUpdater.RunAsync().ConfigureAwait(false);
@@ -106,8 +120,14 @@ try
             return ExitCode.UsageOrConfigurationError;
         }
 
-        var page = await searchClient
-            .GetPageAsync(config.Username, config.Password, pageName, userCancellation.Token)
+        var page = await new PageCache()
+            .GetPageAsync(
+                config,
+                searchClient,
+                pageName,
+                parsedArguments.RefreshCache,
+                parsedArguments.NoCache,
+                userCancellation.Token)
             .ConfigureAwait(false);
         Console.Write(page);
     }
